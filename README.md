@@ -4,6 +4,10 @@
 
 Built for **Long Tail: A CoinGecko API × Superteam Solana Hackathon** (*Trading & Financial Markets* track, Dec 2026).
 
+- **Live Production App:** https://soltail-terminal.vercel.app
+- **Solana Blink Manifest:** https://soltail-terminal.vercel.app/actions.json
+- **Live Sample Risk Card Blink API:** https://soltail-terminal.vercel.app/api/actions/pool?address=GYqHjuDzTiw7i52Xv1qohDE6eJr6eSZpsrBVikGZyaFV
+
 ![SolTail Terminal Live Screenshot](docs/screenshot.png)
 
 ---
