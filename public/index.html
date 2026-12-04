@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SolTail Terminal — Solana LP Risk &amp; Tokenized Stock Execution Desk</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">ST</div>
+      <div>
+        <div class="brand-title">SolTail Terminal <span class="badge-live"><span class="dot"></span>LIVE COINGECKO PRO</span></div>
+        <div class="brand-sub">Solana CLMM LP Backtester · Tokenized Stocks (xStocks) Liquidity &amp; Execution Risk Desk</div>
+      </div>
+    </div>
+
+    <form id="jumpForm" class="jump-form">
+      <input id="jumpInput" type="text" placeholder="Paste any Solana pool or token mint address…" autocomplete="off" />
+      <button type="submit" class="btn-primary">Inspect</button>
+    </form>
+
+    <div class="wallet-bar">
+      <button id="connectWalletBtn" class="btn-outline" type="button">Connect Solana Wallet</button>
+    </div>
+  </header>
+
+  <section class="summary-strip" id="summaryStrip">
+    <div class="strip-item">
+      <span class="strip-k">xStocks Pools Tracked</span>
+      <span class="strip-v" id="sumXCount">—</span>
+    </div>
+    <div class="strip-item">
+      <span class="strip-k">Solana xStocks TVL</span>
+      <span class="strip-v" id="sumXTvl">—</span>
+    </div>
+    <div class="strip-item">
+      <span class="strip-k">Solana xStocks 24h Vol</span>
+      <span class="strip-v accent-emerald" id="sumXVol">—</span>
+    </div>
+    <div class="strip-item">
+      <span class="strip-k">Top Crypto Pools TVL</span>
+      <span class="strip-v" id="sumTopTvl">—</span>
+    </div>
+    <div class="strip-item">
+      <span class="strip-k">Top Crypto 24h Vol</span>
+      <span class="strip-v accent-sky" id="sumTopVol">—</span>
+    </div>
+    <div class="strip-item strip-right">
+      <span class="strip-k">Data Feed</span>
+      <span class="strip-v mono" id="sumUpdated">Loading…</span>
+    </div>
+  </section>
+
+  <main class="layout">
+    <!-- Left Rail: Screener -->
+    <aside class="panel screener-panel">
+      <div class="panel-hdr">
+        <h2>Solana Pool Screener</h2>
+        <div class="tabs" id="screenerTabs">
+          <button class="tab active" data-tab="xstockPools">xStocks (RWA)</button>
+          <button class="tab" data-tab="topPools">Top Volume</button>
+          <button class="tab" data-tab="trendingPools">Trending</button>
+        </div>
+      </div>
+      <div class="screener-head">
+        <span>Pool / DEX</span>
+        <span class="num">TVL · Vol</span>
+        <span class="num">$10k Imp</span>
+      </div>
+      <div id="poolList" class="pool-list">
+        <div class="loading-box">Fetching live Solana pools from CoinGecko Pro API…</div>
+      </div>
+    </aside>
+
+    <!-- Right Workspace -->
+    <section class="workspace">
+      <!-- Pool Header -->
+      <div class="panel pool-hero" id="poolHero">
+        <div class="hero-left">
+          <div class="hero-title-row">
+            <img id="heroImg" class="token-icon hidden" alt="" />
+            <div>
+              <h1 id="heroName">Select a Solana pool to inspect</h1>
+              <div class="hero-meta">
+                <span id="heroDex" class="pill">—</span>
+                <span id="heroTier" class="pill">—</span>
+                <span id="heroAddr" class="mono muted">—</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="hero-right">
+          <div class="hero-price-block">
+            <div class="hero-price mono" id="heroPrice">—</div>
+            <div class="hero-chg mono" id="heroChange">—</div>
+          </div>
+          <div class="hero-actions">
+            <a id="btnJupiter" class="btn-primary" href="#" target="_blank" rel="noreferrer">Swap on Jupiter ↗</a>
+            <a id="btnSolscan" class="btn-outline" href="#" target="_blank" rel="noreferrer">Solscan ↗</a>
+            <button id="btnBlink" class="btn-outline" type="button">Solana Blink JSON</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Module 1: LP Risk & Historical Backtest -->
+      <div class="panel">
+        <div class="panel-hdr-row">
+          <div>
+            <h2>CLMM &amp; Full-Range LP Backtester <span class="sub-tag">Real Hourly OHLCV</span></h2>
+            <p class="panel-desc">Simulates real fee income vs. impermanent loss on historical CoinGecko pool candles (no synthetic data).</p>
+          </div>
+          <div id="lpRiskBadge" class="verdict-pill">—</div>
+        </div>
+
+        <div class="controls-grid">
+          <label class="ctrl">
+            <span>Deposit Capital (USD)</span>
+            <input id="ctrlCapital" type="number" min="100" max="1000000" step="500" value="5000" />
+          </label>
+          <label class="ctrl">
+            <span>Pool Fee Tier (bps)</span>
+            <select id="ctrlFee">
+              <option value="5">0.05% (5 bps · Stable/Major)</option>
+              <option value="25" selected>0.25% (25 bps · Raydium/Standard)</option>
+              <option value="30">0.30% (30 bps · Orca/Whirlpool)</option>
+              <option value="100">1.00% (100 bps · Long-Tail/Volatile)</option>
+            </select>
+          </label>
+          <label class="ctrl">
+            <span>CLMM Range Band (±%)</span>
+            <select id="ctrlRange">
+              <option value="5">±5% (Tight CLMM)</option>
+              <option value="10">±10% (Active CLMM)</option>
+              <option value="15" selected>±15% (Balanced CLMM)</option>
+              <option value="25">±25% (Wide CLMM)</option>
+              <option value="0">Full Range (x·y = k)</option>
+            </select>
+          </label>
+          <label class="ctrl">
+            <span>Backtest Window</span>
+            <select id="ctrlHours">
+              <option value="48">48 Hours</option>
+              <option value="72">72 Hours</option>
+              <option value="168" selected>7 Days (168h)</option>
+            </select>
+          </label>
+          <div class="ctrl ctrl-btn">
+            <button id="btnRunSim" class="btn-primary full" type="button">Recalculate</button>
+          </div>
+        </div>
+
+        <div class="kpi-grid" id="lpKpis">
+          <div class="kpi">
+            <div class="kpi-k">Est. Annualized Fee APR</div>
+            <div class="kpi-v mono accent-emerald" id="kpiApr">—</div>
+            <div class="kpi-s" id="kpiFeeSub">—</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-k">Realized Impermanent Loss</div>
+            <div class="kpi-v mono accent-crimson" id="kpiIl">—</div>
+            <div class="kpi-s" id="kpiIlSub">—</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-k">Net LP vs. 50/50 HODL</div>
+            <div class="kpi-v mono" id="kpiNet">—</div>
+            <div class="kpi-s" id="kpiNetSub">—</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-k">Time In Range · Realized Vol</div>
+            <div class="kpi-v mono accent-sky" id="kpiTir">—</div>
+            <div class="kpi-s" id="kpiVolSub">—</div>
+          </div>
+        </div>
+
+        <div class="chart-wrap">
+          <div class="chart-legend">
+            <span><i class="lg-dot lg-in"></i>Price Inside LP Range</span>
+            <span><i class="lg-dot lg-out"></i>Out-of-Range (0 Fees)</span>
+            <span><i class="lg-line"></i>CLMM Upper / Lower Bounds</span>
+            <span id="chartRangeLabel" class="mono muted"></span>
+          </div>
+          <svg id="ohlcvChart" viewBox="0 0 920 260" preserveAspectRatio="none"></svg>
+        </div>
+        <div class="disclaimer">
+          Methodology: Fees = In-Range Volume × Fee Tier × Pool Share × Conservative Active Concentration Boost (capped at 3.5×). Impermanent Loss uses exact Uniswap v3 / constant-product math against 50/50 HODL. Historical simulation only — not financial advice.
+        </div>
+      </div>
+
+      <!-- Module 2: Execution Impact & Token Security / Whale X-Ray -->
+      <div class="two-col">
+        <div class="panel">
+          <div class="panel-hdr-row">
+            <h2>Execution Depth &amp; Order Flow</h2>
+            <span id="execVerdict" class="verdict-pill">—</span>
+          </div>
+          <div class="impact-grid">
+            <div class="impact-card">
+              <div class="impact-k">$1,000 Swap</div>
+              <div class="impact-v mono" id="imp1k">—</div>
+            </div>
+            <div class="impact-card">
+              <div class="impact-k">$10,000 Swap</div>
+              <div class="impact-v mono" id="imp10k">—</div>
+            </div>
+            <div class="impact-card">
+              <div class="impact-k">$50,000 Swap</div>
+              <div class="impact-v mono" id="imp50k">—</div>
+            </div>
+          </div>
+          <div class="flow-block">
+            <div class="flow-hdr">
+              <span>24h Onchain Order Flow</span>
+              <span class="mono" id="flowLabel">—</span>
+            </div>
+            <div class="flow-bar">
+              <div id="flowBuyBar" class="flow-buy" style="width:50%"></div>
+            </div>
+            <div class="meta-kv-grid">
+              <div><span class="muted">Pool TVL</span><strong class="mono" id="kvTvl">—</strong></div>
+              <div><span class="muted">24h Volume</span><strong class="mono" id="kvVol">—</strong></div>
+              <div><span class="muted">Vol / TVL</span><strong class="mono" id="kvTurn">—</strong></div>
+              <div><span class="muted">Pool Age</span><strong class="mono" id="kvAge">—</strong></div>
+            </div>
+          </div>
+          <div class="flags-box" id="securityFlags"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-hdr-row">
+            <h2>Token Security &amp; Top Holders</h2>
+            <span id="gtScorePill" class="verdict-pill">GT Score —</span>
+          </div>
+          <div class="gt-breakdown" id="gtBreakdown"></div>
+          <div class="holders-hdr">
+            <span>Top 10 Holder Concentration</span>
+            <strong class="mono" id="top10Pct">—</strong>
+          </div>
+          <div id="holdersList" class="holders-list">
+            <div class="muted">Select a pool to inspect holder concentration…</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Module 3: Live Solana Wallet X-Ray & Data Provenance -->
+      <div class="two-col">
+        <div class="panel">
+          <div class="panel-hdr-row">
+            <h2>Solana Wallet Portfolio X-Ray</h2>
+            <button id="btnSampleWallet" class="btn-ghost" type="button">Load Sample Solana Wallet</button>
+          </div>
+          <form id="walletForm" class="wallet-form">
+            <input id="walletInput" type="text" placeholder="Connect Phantom/Solflare or paste any Solana wallet address…" />
+            <button type="submit" class="btn-outline">Scan RPC + CoinGecko</button>
+          </form>
+          <div id="walletOutput" class="wallet-output">
+            <div class="muted">Connect a browser wallet or paste any Solana address to price live mainnet SOL + SPL token balances with CoinGecko Pro API.</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-hdr-row">
+            <h2>Live Data Provenance</h2>
+            <span class="pill">Zero Mock Data</span>
+          </div>
+          <p class="panel-desc">Every figure on this screen is traceable to the live CoinGecko Pro API &amp; Solana RPC calls below:</p>
+          <div id="provenanceList" class="prov-list"></div>
+          <pre id="blinkPreview" class="blink-preview hidden"></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>SolTail Terminal · Built for Long Tail: CoinGecko API × Superteam Solana Hackathon (Dec 2026)</span>
+    <span>Market &amp; onchain data powered by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko Pro API</a></span>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>
