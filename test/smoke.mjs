@@ -23,6 +23,17 @@ const bt = runLpBacktest({ candles, capitalUsd: 5000, reserveUsd: 1_000_000, fee
 assert.equal(bt.candleCount, 48);
 assert.equal(bt.timeInRangePct, 100);
 assert(bt.earnedFeesUsd > 0, "Earned fees should be positive");
+assert.equal(bt.periodDays, 2, "48 hourly bars include the last hour");
+const large = runLpBacktest({candles, capitalUsd: 1_000_000, reserveUsd: 1000, feeBps: 25, rangePct: 15});
+assert(large.earnedFeesUsd <= large.inRangeVolumeUsd * .0025, "fees cannot exceed total pool fees");
+const full = runLpBacktest({candles, rangePct:0});
+assert.equal(full.timeInRangePct, 100);
+assert.equal(full.realisticActiveBoost, 1);
+assert.equal(full.pHigh, null);
+assert.ok(Math.abs(full.lpTotalEndUsd - full.hodlEndUsd - full.netVsHodlUsd) <= .02);
+assert.equal(runLpBacktest({candles: [candles[0], [1,2,3,4,null,0]]}), null);
+assert.equal(runLpBacktest({candles, capitalUsd:NaN}), null);
+assert.equal(runLpBacktest({candles, reserveUsd:0}), null);
 
 console.log("All LP math unit checks passed:", {
   il2xPct: Number((il2x * 100).toFixed(3)),

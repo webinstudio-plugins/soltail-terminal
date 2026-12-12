@@ -21,6 +21,7 @@ function isValidSolanaAddr(s) {
 async function rpcCall(method, params) {
   const res = await fetch(RPC_URL, {
     method: "POST",
+    signal: AbortSignal.timeout(12000),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
   });
@@ -122,6 +123,6 @@ export default async function handler(req, res) {
   } catch (err) {
     res.statusCode = 500;
     res.setHeader("Content-Type", "application/json; charset=utf-8");
-    res.end(JSON.stringify({ ok: false, error: err.message }));
+    res.end(JSON.stringify({ ok: false, error: "Could not load this wallet. Please retry." }));
   }
 }

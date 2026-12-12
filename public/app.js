@@ -3,10 +3,18 @@ const state = {
   activeTab: "xstockPools",
   selectedPoolAddress: null,
   poolDetail: null,
-  provenance: [],
+  walletSources: [],
+  poolRequest: 0,
+  walletRequest: 0,
 };
 
 const $ = (id) => document.getElementById(id);
+
+function escapeText(value) {
+  const span = document.createElement("span");
+  span.textContent = String(value ?? "");
+  return span.innerHTML.replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+}
 
 function fmtUsd(n, compact = true) {
   const v = Number(n || 0);
@@ -16,7 +24,7 @@ function fmtUsd(n, compact = true) {
     if (Math.abs(v) >= 1e6) return `$${(v / 1e6).toFixed(2)}M`;
     if (Math.abs(v) >= 1e3) return `$${(v / 1e3).toFixed(1)}K`;
   }
-  return `$${v.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+  return `${v < 0 ? "-" : ""}$${Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 }
 
 function fmtPrice(p) {
@@ -29,7 +37,7 @@ function fmtPrice(p) {
 }
 
 function fmtAge(iso) {
-  if (!iso) return "—";
+  if (!iso || !Number.isFinite(Date.parse(iso))) return "—";
   const days = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000));
   if (days >= 365) return `${(days / 365).toFixed(1)}y`;
   if (days >= 30) return `${Math.floor(days / 30)}mo`;
@@ -41,7 +49,7 @@ function renderProvenance(items) {
   list.innerHTML = items
     .map(
       (p) =>
-        `<div class="prov-item">GET ${p.endpoint} <span class="muted">(${p.cached ? "cache" : "live"} · ${p.fetchedAt?.slice(11, 19) || ""}Z)</span></div>`
+        `<div class="prov-item">${p.endpoint.startsWith("/") ? "GET" : "POST"} ${escapeText(p.endpoint)} <span class="muted">(${p.cached ? "cache" : "live"} · ${escapeText(p.fetchedAt?.slice(0, 19).replace("T", " "))}Z)</span></div>`
     )
     .join("");
 }
@@ -59,10 +67,10 @@ function renderScreener() {
       const chgCls = p.change24h >= 0 ? "accent-emerald" : "accent-crimson";
       const chgSign = p.change24h >= 0 ? "+" : "";
       return `
-        <button class="pool-row ${active}" data-addr="${p.address}" type="button">
+        <button class="pool-row ${active}" aria-pressed="${Boolean(active)}" data-addr="${escapeText(p.address)}" type="button">
           <div>
-            <div class="pr-name">${p.name}</div>
-            <div class="pr-sub">${p.dexName} · <span class="${chgCls}">${chgSign}${p.change24h.toFixed(1)}%</span></div>
+            <div class="pr-name">${escapeText(p.name)}</div>
+            <div class="pr-sub">${escapeText(p.dexName)} · <span class="${chgCls}">${chgSign}${p.change24h.toFixed(1)}%</span></div>
           </div>
           <div class="pr-val">
             <div>${fmtUsd(p.reserveUsd)}</div>
@@ -87,11 +95,16 @@ function renderScreener() {
 function renderOhlcvChart(bt) {
   const svg = $("ohlcvChart");
   if (!bt || !bt.series?.length) {
-    svg.innerHTML = `<text x="20" y="40" fill="#8a9bb2" font-size="13">No historical OHLCV candles available for this pool.</text>`;
+    svg.onpointermove = svg.onpointerdown = svg.onkeydown = null;
+    svg.replaceChildren();
+    $("chartRangeLabel").textContent = "Not enough valid hourly bars for this pool.";
+    $("chartReadout").textContent = "";
     return;
   }
 
-  const W = 920, H = 260, padL = 62, padR = 16, padT = 18, padB = 28;
+  const W = Math.max(302, svg.clientWidth), H = svg.clientHeight || 240;
+  const padL = W < 500 ? 68 : 85, padR = 12, padT = 12, padB = 28;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
 
@@ -103,7 +116,7 @@ function renderOhlcvChart(bt) {
     yMax = bt.pStart * 1.1;
   }
   const margin = (yMax - yMin) * 0.08;
-  yMin -= margin;
+  yMin = Math.max(0, yMin - margin);
   yMax += margin;
 
   const xOf = (i) => padL + (i / Math.max(bt.series.length - 1, 1)) * plotW;
@@ -117,7 +130,7 @@ function renderOhlcvChart(bt) {
     const val = yMin + ((yMax - yMin) * g) / 4;
     const y = yOf(val);
     out += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="rgba(148,163,184,0.12)" stroke-width="1"/>`;
-    out += `<text x="${padL - 8}" y="${y + 4}" text-anchor="end" fill="#8a9bb2" font-size="10.5" font-family="JetBrains Mono">${fmtPrice(val)}</text>`;
+    out += `<text x="${padL - 8}" y="${y + 4}" text-anchor="end" fill="#8a9bb2" font-size="10.5" font-family="JetBrains Mono">${W < 500 && val >= 1 ? fmtUsd(val) : fmtPrice(val)}</text>`;
   }
 
   // CLMM Band Shading
@@ -133,7 +146,7 @@ function renderOhlcvChart(bt) {
   }
 
   // Volume bars along bottom 22% of plot
-  const barW = Math.max(2, plotW / bt.series.length - 1);
+  const barW = Math.max(1, plotW / bt.series.length - 1);
   bt.series.forEach((s, i) => {
     const vh = (s.volume / maxVol) * (plotH * 0.24);
     const x = xOf(i) - barW / 2;
@@ -155,10 +168,35 @@ function renderOhlcvChart(bt) {
   const midTs = new Date(bt.series[Math.floor(bt.series.length / 2)].ts * 1000).toISOString().slice(5, 16).replace("T", " ");
   const lastTs = new Date(bt.series[bt.series.length - 1].ts * 1000).toISOString().slice(5, 16).replace("T", " ");
   out += `<text x="${padL}" y="${H - 8}" fill="#8a9bb2" font-size="10.5" font-family="JetBrains Mono">${firstTs}Z</text>`;
-  out += `<text x="${padL + plotW / 2}" y="${H - 8}" text-anchor="middle" fill="#8a9bb2" font-size="10.5" font-family="JetBrains Mono">${midTs}Z</text>`;
+  if (W > 480) out += `<text x="${padL + plotW / 2}" y="${H - 8}" text-anchor="middle" fill="#8a9bb2" font-size="10.5" font-family="JetBrains Mono">${midTs}Z</text>`;
   out += `<text x="${W - padR}" y="${H - 8}" text-anchor="end" fill="#8a9bb2" font-size="10.5" font-family="JetBrains Mono">${lastTs}Z</text>`;
 
-  svg.innerHTML = out;
+  svg.innerHTML = out + '<line id="cursorLine" stroke="#e8eef7" stroke-dasharray="3 4" stroke-opacity=".6"/><circle id="cursorDot" r="4.5" fill="#e8eef7" stroke="#070a0f" stroke-width="2"/>';
+  let index = bt.series.length - 1;
+  function inspect(i) {
+    index = Math.max(0, Math.min(bt.series.length - 1, i));
+    const bar = bt.series[index];
+    const at = new Date(bar.ts * 1000).toISOString().slice(5,16).replace("T"," ");
+    $("chartReadout").textContent = `${at}Z · ${fmtPrice(bar.close)} · Vol ${fmtUsd(bar.volume)} · ${bar.inside ? "In range" : "Out of range"}`;
+    const line = $("cursorLine");
+    line.setAttribute("x1", xOf(index));
+    line.setAttribute("x2", xOf(index));
+    line.setAttribute("y1", padT);
+    line.setAttribute("y2", H - padB);
+    $("cursorDot").setAttribute("cx", xOf(index));
+    $("cursorDot").setAttribute("cy", yOf(bar.close));
+  }
+  svg.onpointermove = svg.onpointerdown = e => {
+    const x = e.clientX - svg.getBoundingClientRect().left - padL;
+    inspect(Math.round((x / plotW) * (bt.series.length - 1)));
+  };
+  svg.onkeydown = e => {
+    if (["ArrowLeft","ArrowRight"].includes(e.key)) {
+      e.preventDefault();
+      inspect(index + (e.key === "ArrowLeft" ? -1 : 1));
+    }
+  };
+  inspect(index);
 }
 
 function renderPoolDetail(d) {
@@ -177,22 +215,21 @@ function renderPoolDetail(d) {
   $("heroChange").textContent = `${sign}${p.change24h.toFixed(2)}% (24h)`;
   $("heroChange").className = `hero-chg mono ${p.change24h >= 0 ? "accent-emerald" : "accent-crimson"}`;
 
-  if (p.baseImage) {
-    $("heroImg").src = p.baseImage;
-    $("heroImg").classList.remove("hidden");
-  } else {
-    $("heroImg").classList.add("hidden");
-  }
+  const icon = $("heroImg");
+  const fallback = document.querySelector('link[rel="icon"]').href;
+  icon.onerror = () => { icon.onerror = null; icon.src = fallback; };
+  icon.src = p.baseImage || fallback;
+  icon.classList.remove("hidden");
   $("btnJupiter").href = d.jupiterUrl;
   $("btnSolscan").href = d.solscanPoolUrl;
 
   // Backtest KPIs
   const bt = d.backtest;
   if (bt) {
-    $("kpiApr").textContent = `${bt.annualizedFeeAprPct.toFixed(1)}%`;
+    $("kpiApr").textContent = `${bt.annualizedFeeAprPct.toLocaleString("en-US", { maximumFractionDigits: 1 })}%`;
     $("kpiFeeSub").textContent = `+${fmtUsd(bt.earnedFeesUsd, false)} (${bt.feeReturnPct}%) over ${bt.periodDays}d · ${bt.realisticActiveBoost}× boost`;
     $("kpiIl").textContent = `${bt.ilPct.toFixed(2)}%`;
-    $("kpiIlSub").textContent = `${fmtUsd(bt.ilUsd, false)} vs 50/50 HODL (price ${bt.priceChangePct >= 0 ? "+" : ""}${bt.priceChangePct}%)`;
+    $("kpiIlSub").textContent = `${fmtUsd(bt.ilUsd, false)} vs holding (price ${bt.priceChangePct >= 0 ? "+" : ""}${bt.priceChangePct}%)`;
     const netEl = $("kpiNet");
     netEl.textContent = `${bt.netVsHodlUsd >= 0 ? "+" : ""}${fmtUsd(bt.netVsHodlUsd, false)}`;
     netEl.className = `kpi-v mono ${bt.netVsHodlUsd >= 0 ? "accent-emerald" : "accent-crimson"}`;
@@ -203,8 +240,12 @@ function renderPoolDetail(d) {
     const rb = $("lpRiskBadge");
     rb.textContent = bt.riskFlag.replaceAll("_", " ");
     rb.className = `verdict-pill ${bt.riskFlag === "BALANCED" ? "v-good" : bt.riskFlag === "HIGH_VOLATILITY" ? "v-warn" : "v-bad"}`;
-    renderOhlcvChart(bt);
+  } else {
+    for (const id of ["kpiApr","kpiFeeSub","kpiIl","kpiIlSub","kpiNet","kpiNetSub","kpiTir","kpiVolSub"]) $(id).textContent = "—";
+    $("lpRiskBadge").textContent = "INSUFFICIENT DATA";
+    $("lpRiskBadge").className = "verdict-pill v-warn";
   }
+  renderOhlcvChart(bt);
 
   // Execution Depth & Order Flow
   $("imp1k").textContent = `${p.impact1k}%`;
@@ -223,7 +264,7 @@ function renderPoolDetail(d) {
   ev.textContent = d.securityVerdict.level;
   ev.className = `verdict-pill ${d.securityVerdict.level === "PASS" ? "v-good" : d.securityVerdict.level === "CAUTION" ? "v-warn" : "v-bad"}`;
   $("securityFlags").innerHTML = d.securityVerdict.flags
-    .map((f) => `<div class="flag-item ${d.securityVerdict.level === "PASS" ? "ok" : ""}">${f}</div>`)
+    .map((f) => `<div class="flag-item ${d.securityVerdict.level === "PASS" ? "ok" : ""}">${escapeText(f)}</div>`)
     .join("");
 
   // Token Security & Top Holders
@@ -234,7 +275,8 @@ function renderPoolDetail(d) {
 
   const det = d.security?.gtScoreDetails || {};
   $("gtBreakdown").innerHTML = Object.entries(det)
-    .map(([k, v]) => `<span class="gt-chip">${k}: ${Number(v).toFixed(0)}</span>`)
+    .filter(([, v]) => v != null && Number.isFinite(Number(v)))
+    .map(([k, v]) => `<span class="gt-chip">${escapeText(k)}: ${Number(v).toFixed(0)}</span>`)
     .join("");
 
   $("top10Pct").textContent = d.topHolders?.length ? `${d.top10Pct}%` : "N/A";
@@ -245,7 +287,7 @@ function renderPoolDetail(d) {
       .map(
         (h) => `
         <div class="h-row">
-          <span class="mono muted">#${h.rank} ${h.address.slice(0, 4)}…${h.address.slice(-4)}</span>
+          <span class="mono muted">#${escapeText(h.rank)} ${escapeText(h.address?.slice(0, 4))}…${escapeText(h.address?.slice(-4))}</span>
           <div class="h-bar-bg"><div class="h-bar" style="width:${Math.min(100, h.percentage)}%"></div></div>
           <span class="mono num">${h.percentage}%</span>
         </div>`
@@ -256,10 +298,15 @@ function renderPoolDetail(d) {
   }
 
   $("blinkPreview").classList.add("hidden");
-  renderProvenance([...(state.overview?.provenance || []), ...(d.provenance || [])]);
+  $("btnBlink").setAttribute("aria-expanded","false");
+  renderProvenance([...(state.overview?.provenance || []), ...(d.provenance || []), ...state.walletSources]);
 }
 
 async function loadPool(address) {
+  if (!$("ctrlCapital").reportValidity()) return;
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)) return;
+  const request = ++state.poolRequest;
+  $("btnRunSim").disabled = $("btnBlink").disabled = true;
   const capital = $("ctrlCapital").value || 5000;
   const feeBps = $("ctrlFee").value || 25;
   const rangePct = $("ctrlRange").value ?? 15;
@@ -270,10 +317,16 @@ async function loadPool(address) {
       `/api/pool?address=${encodeURIComponent(address)}&capital=${capital}&feeBps=${feeBps}&rangePct=${rangePct}&hours=${hours}`
     );
     const data = await res.json();
+    if (request !== state.poolRequest) return;
     if (!data.ok) throw new Error(data.error || "Failed to inspect pool");
     renderPoolDetail(data);
   } catch (err) {
-    $("heroName").textContent = `Error: ${err.message}`;
+    if (request !== state.poolRequest) return;
+    $("heroName").textContent = state.poolDetail ? state.poolDetail.pool.name : "No pool selected";
+    $("jumpInput").setCustomValidity("Could not inspect that address. Check the pool or mint and retry.");
+    $("jumpInput").reportValidity();
+  } finally {
+    if (request === state.poolRequest) $("btnRunSim").disabled = $("btnBlink").disabled = false;
   }
 }
 
@@ -293,20 +346,23 @@ async function loadOverview() {
 
     renderScreener();
     const qsPool = new URLSearchParams(location.search).get("pool");
-    const initial = qsPool || data.xstockPools?.[0]?.address || data.topPools?.[0]?.address;
+    const initial = (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(qsPool) && qsPool) || data.xstockPools?.[0]?.address || data.topPools?.[0]?.address;
     if (initial) loadPool(initial);
   } catch (err) {
-    $("poolList").innerHTML = `<div class="loading-box accent-crimson">${err.message}</div>`;
+    $("poolList").innerHTML = `<div class="loading-box accent-crimson">${escapeText(err.message)}</div>`;
   }
 }
 
 async function scanWallet(address) {
+  const request = ++state.walletRequest;
   const out = $("walletOutput");
   out.innerHTML = `<div class="muted">Querying Solana Mainnet RPC + CoinGecko Pro token prices…</div>`;
   try {
     const res = await fetch(`/api/wallet?address=${encodeURIComponent(address)}`);
     const d = await res.json();
+    if (request !== state.walletRequest) return;
     if (!d.ok) throw new Error(d.error || "Wallet scan failed");
+    state.walletSources = d.provenance || [];
     out.innerHTML = `
       <div class="wallet-total mono accent-emerald">Total Valued: ${fmtUsd(d.totalValueUsd, false)} <span class="muted" style="font-size:11.5px;font-weight:500">(${d.holdingsCount} assets)</span></div>
       ${d.holdings
@@ -314,7 +370,7 @@ async function scanWallet(address) {
         .map(
           (h) => `
         <div class="w-row">
-          <span>${h.symbol} <span class="muted">(${h.amount})</span></span>
+          <span>${escapeText(h.symbol)} <span class="muted">(${h.amount})</span></span>
           <span>${fmtUsd(h.valueUsd, false)}</span>
         </div>`
         )
@@ -322,16 +378,23 @@ async function scanWallet(address) {
     `;
     renderProvenance([...(state.overview?.provenance || []), ...(state.poolDetail?.provenance || []), ...(d.provenance || [])]);
   } catch (err) {
-    out.innerHTML = `<div class="accent-crimson">${err.message}</div>`;
+    if (request !== state.walletRequest) return;
+    out.innerHTML = `<div class="accent-crimson">${escapeText(err.message)}</div>`;
   }
 }
 
 // Event wiring
+$("jumpInput").addEventListener("input", () => $("jumpInput").setCustomValidity(""));
+new ResizeObserver(() => {
+  if (state.poolDetail?.backtest) renderOhlcvChart(state.poolDetail.backtest);
+}).observe($("ohlcvChart"));
 $("screenerTabs").querySelectorAll(".tab").forEach((t) => {
   t.addEventListener("click", () => {
     $("screenerTabs").querySelectorAll(".tab").forEach((x) => x.classList.remove("active"));
     t.classList.add("active");
+    document.querySelectorAll("#screenerTabs .tab").forEach(x => x.setAttribute("aria-pressed", String(x === t)));
     state.activeTab = t.dataset.tab;
+    $("poolList").scrollTop = 0;
     renderScreener();
   });
 });
@@ -353,7 +416,7 @@ $("walletForm").addEventListener("submit", (e) => {
 });
 
 $("btnSampleWallet").addEventListener("click", () => {
-  // Public Solana treasury/foundation well-known wallet for live demo testing
+  // Public sample address.
   const sample = "vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg";
   $("walletInput").value = sample;
   scanWallet(sample);
@@ -362,7 +425,8 @@ $("btnSampleWallet").addEventListener("click", () => {
 $("connectWalletBtn").addEventListener("click", async () => {
   const provider = window.solana || window.phantom?.solana || window.solflare;
   if (!provider) {
-    alert("No Solana wallet extension detected (Phantom / Solflare). You can still paste any Solana wallet address in the Wallet X-Ray panel below.");
+    $("walletOutput").textContent = "Open in Phantom or Solflare, paste a public address or try the sample wallet.";
+    $("walletInput").focus();
     return;
   }
   try {
@@ -381,12 +445,15 @@ $("connectWalletBtn").addEventListener("click", async () => {
 $("btnBlink").addEventListener("click", async () => {
   if (!state.poolDetail?.blinkUrl) return;
   const pre = $("blinkPreview");
-  pre.classList.remove("hidden");
+  const request = state.poolRequest;
+  const opened = pre.classList.toggle("hidden") === false;
+  $("btnBlink").setAttribute("aria-expanded",String(opened));
+  if (!opened) return;
   pre.textContent = "Fetching Solana Action / Blink JSON…";
   try {
     const res = await fetch(state.poolDetail.blinkUrl);
     const json = await res.json();
-    pre.textContent = JSON.stringify(json, null, 2);
+    if (request === state.poolRequest) pre.textContent = JSON.stringify(json, null, 2);
   } catch (err) {
     pre.textContent = `Error: ${err.message}`;
   }

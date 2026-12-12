@@ -15,6 +15,11 @@ export default async function handler(req, res) {
     const rangePct = Math.max(0, Math.min(95, Number(urlObj.searchParams.get("rangePct") ?? 15)));
     const limitHours = Math.max(24, Math.min(168, Number(urlObj.searchParams.get("hours") || 168)));
 
+    if (![capitalUsd, feeBps, rangePct, limitHours].every(Number.isFinite) || !Number.isInteger(limitHours)) {
+      res.statusCode = 400;
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      return res.end(JSON.stringify({ ok: false, error: "Check your simulation inputs." }));
+    }
     let poolAddress = address;
     let provenance = [];
 
@@ -38,7 +43,8 @@ export default async function handler(req, res) {
     let poolRes;
     try {
       poolRes = await cgFetch(`/onchain/networks/solana/pools/${poolAddress}?include=base_token,quote_token,dex`, 30_000);
-    } catch {
+    } catch (error) {
+      if (![400,404,422].includes(error.status)) throw error;
       // Fallback: maybe user pasted a token mint into the address field!
       const tpRes = await cgFetch(`/onchain/networks/solana/tokens/${poolAddress}/pools?include=base_token,quote_token,dex`, 45_000);
       provenance.push({ endpoint: tpRes.endpoint, cached: tpRes.cached, fetchedAt: tpRes.fetchedAt });
@@ -110,11 +116,16 @@ export default async function handler(req, res) {
     const top10Pct = Number(topHolders.reduce((s, h) => s + h.percentage, 0).toFixed(2));
     const securityVerdict = (() => {
       const flags = [];
-      if (security?.gtScore !== null && security?.gtScore < 55) flags.push("Low GT Security Score (<55)");
+      if (security?.gtScore == null) flags.push("GT score unavailable");
+      if (!topHolders.length) flags.push("Holder concentration unavailable");
+      if (security?.isHoneypot === true) flags.push("Honeypot warning");
+      if (security?.gtScore != null && security.gtScore < 55) flags.push("Low GT Security Score (<55)");
       if (top10Pct >= 70) flags.push(`High Top-10 Holder Concentration (${top10Pct}%)`);
       if (pool.reserveUsd < 100_000) flags.push(`Thin Pool Liquidity ($${Math.round(pool.reserveUsd).toLocaleString()})`);
       if (pool.impact10k >= 5) flags.push(`High $10k Swap Price Impact (${pool.impact10k}%)`);
       if (flags.length === 0) return { level: "PASS", flags: ["No major liquidity or concentration flags detected"] };
+      if (security?.isHoneypot === true) return { level: "HIGH_RISK", flags };
+      if (flags.every(f => f.endsWith("unavailable"))) return { level: "INCOMPLETE", flags };
       if (flags.length === 1) return { level: "CAUTION", flags };
       return { level: "HIGH_RISK", flags };
     })();
@@ -124,13 +135,14 @@ export default async function handler(req, res) {
     res.end(
       JSON.stringify({
         ok: true,
+        generatedAt: new Date().toISOString(),
         pool,
         backtest,
         security,
         topHolders,
         top10Pct,
         securityVerdict,
-        jupiterUrl: `https://jup.ag/swap/USDC-${pool.baseMint}`,
+        jupiterUrl: `https://jup.ag/swap/${pool.quoteMint}-${pool.baseMint}`,
         solscanPoolUrl: `https://solscan.io/account/${pool.address}`,
         blinkUrl: `/api/actions/pool?address=${pool.address}`,
         provenance,
@@ -139,6 +151,6 @@ export default async function handler(req, res) {
   } catch (err) {
     res.statusCode = 500;
     res.setHeader("Content-Type", "application/json; charset=utf-8");
-    res.end(JSON.stringify({ ok: false, error: err.message }));
+    res.end(JSON.stringify({ ok: false, error: "Check the pool or mint address and try again." }));
   }
 }
