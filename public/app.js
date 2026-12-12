@@ -56,7 +56,8 @@ function renderProvenance(items) {
 
 function renderScreener() {
   const list = $("poolList");
-  const pools = state.overview?.[state.activeTab] || [];
+  if (!state.overview) return;
+  const pools = state.overview[state.activeTab] || [];
   if (!pools.length) {
     list.innerHTML = `<div class="loading-box">No pools returned for this view.</div>`;
     return;
@@ -306,6 +307,10 @@ async function loadPool(address) {
   if (!$("ctrlCapital").reportValidity()) return;
   if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)) return;
   const request = ++state.poolRequest;
+  $("poolNotice").hidden = true;
+  $("heroActions").inert = true;
+  $("blinkPreview").classList.add("hidden");
+  $("btnBlink").setAttribute("aria-expanded", "false");
   $("btnRunSim").disabled = $("btnBlink").disabled = true;
   const capital = $("ctrlCapital").value || 5000;
   const feeBps = $("ctrlFee").value || 25;
@@ -323,14 +328,25 @@ async function loadPool(address) {
   } catch (err) {
     if (request !== state.poolRequest) return;
     $("heroName").textContent = state.poolDetail ? state.poolDetail.pool.name : "No pool selected";
-    $("jumpInput").setCustomValidity("Could not inspect that address. Check the pool or mint and retry.");
-    $("jumpInput").reportValidity();
+    // A temporary lookup failure must not make a valid form impossible to resubmit.
+    $("poolMessage").textContent = state.poolDetail
+      ? "Pool refresh failed. The figures below are from the last successful request."
+      : "Pool unavailable. Check the pool address or token mint, then try again.";
+    $("retryPool").onclick = () => loadPool(address);
+    $("poolNotice").hidden = false;
+    $("poolNotice").scrollIntoView({ block: "nearest" });
   } finally {
-    if (request === state.poolRequest) $("btnRunSim").disabled = $("btnBlink").disabled = false;
+    if (request === state.poolRequest) {
+      $("heroActions").hidden = !state.poolDetail || !$("poolNotice").hidden;
+      $("heroActions").inert = false;
+      $("btnRunSim").disabled = $("btnBlink").disabled = !state.poolDetail;
+    }
   }
 }
 
 async function loadOverview() {
+  $("sumUpdated").textContent = "Loading…";
+  $("poolList").innerHTML = '<div class="loading-box">Fetching Solana pools…</div>';
   try {
     const res = await fetch("/api/overview");
     const data = await res.json();
@@ -347,9 +363,11 @@ async function loadOverview() {
     renderScreener();
     const qsPool = new URLSearchParams(location.search).get("pool");
     const initial = (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(qsPool) && qsPool) || data.xstockPools?.[0]?.address || data.topPools?.[0]?.address;
-    if (initial) loadPool(initial);
+    if (initial && state.poolRequest === 0) loadPool(initial);
   } catch (err) {
-    $("poolList").innerHTML = `<div class="loading-box accent-crimson">${escapeText(err.message)}</div>`;
+    $("sumUpdated").textContent = "Unavailable";
+    $("poolList").innerHTML = '<div class="loading-box" role="alert"><p>Pool list unavailable.</p><br><button id="retryOverview" type="button" class="btn-outline">Reload pools</button></div>';
+    $("retryOverview").onclick = loadOverview;
   }
 }
 
@@ -384,7 +402,6 @@ async function scanWallet(address) {
 }
 
 // Event wiring
-$("jumpInput").addEventListener("input", () => $("jumpInput").setCustomValidity(""));
 new ResizeObserver(() => {
   if (state.poolDetail?.backtest) renderOhlcvChart(state.poolDetail.backtest);
 }).observe($("ohlcvChart"));
@@ -453,9 +470,10 @@ $("btnBlink").addEventListener("click", async () => {
   try {
     const res = await fetch(state.poolDetail.blinkUrl);
     const json = await res.json();
+    if (!res.ok || json.type !== "action") throw new Error("Action unavailable");
     if (request === state.poolRequest) pre.textContent = JSON.stringify(json, null, 2);
   } catch (err) {
-    pre.textContent = `Error: ${err.message}`;
+    if (request === state.poolRequest) pre.textContent = "Preview unavailable. Close and reopen to retry.";
   }
 });
 

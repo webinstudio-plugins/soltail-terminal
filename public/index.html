@@ -80,6 +80,10 @@
 
     <!-- Right Workspace -->
     <section class="workspace">
+      <div class="panel pool-notice" id="poolNotice" role="alert" hidden>
+        <span id="poolMessage"></span>
+        <button type="button" class="btn-outline" id="retryPool">Retry pool</button>
+      </div>
       <!-- Pool Header -->
       <div class="panel pool-hero" id="poolHero">
         <div class="hero-left">
@@ -100,7 +104,7 @@
             <div class="hero-price mono" id="heroPrice">—</div>
             <div class="hero-chg mono" id="heroChange">—</div>
           </div>
-          <div class="hero-actions">
+          <div class="hero-actions" id="heroActions" hidden>
             <a id="btnJupiter" class="btn-primary" href="#" target="_blank" rel="noreferrer">Swap on Jupiter ↗</a>
             <a id="btnSolscan" class="btn-outline" href="#" target="_blank" rel="noreferrer">Solscan ↗</a>
             <button id="btnBlink" aria-controls="blinkPreview" aria-expanded="false" class="btn-outline" type="button">Solana Blink JSON</button>

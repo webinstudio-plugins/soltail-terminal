@@ -246,6 +246,9 @@ body {
 .tier-THIN { background: rgba(239,68,68,0.16); color: var(--crimson); }
 
 .workspace { display: flex; flex-direction: column; gap: 14px; }
+.pool-notice:not([hidden]) { display: flex; align-items: center; gap: 12px; justify-content: space-between; color: #fcd58e; border-color: #705530; }
+#heroActions[hidden] { display: none; }
+#heroActions[inert] { opacity: 0.45; }
 .pool-hero {
   display: flex;
   justify-content: space-between;
